@@ -619,6 +619,9 @@ body.lock{overflow:hidden}
 .z2o .bad{color:var(--bad)}.z2o .okc{color:var(--ok)}.z2o .mu{color:var(--mut)}
 .z2bar{margin-top:12px;height:8px}
 
+/* 1 Dec: superset pairs */
+.tg.ss{background:rgba(255,45,85,.12);color:#ffb3c4;border:1px solid rgba(255,45,85,.38)}
+
 </style>
 </head>
 <body>
@@ -752,6 +755,36 @@ const COL8={d1:['#ff4f81','#ff2d55'],d2:['#10afff','#ff4fa3'],d3:['#8f6bff','#ff
 async function patchColors(){if(await G('p63'))return;let ch=0;
  for(const d of DAYS){const m=COL8[d.id];if(m&&String(d.color||'').toLowerCase()===m[0]){d.color=m[1];ch=1}}
  if(ch)await S('days',DAYS);await S('p63',1)}
+/* 1 Dec (v9): 4-day upper/lower. Same exercise ids, so history, PRs and suggestions carry over.
+   Upper days use reciprocal supersets (same letter = pair) to keep ~23 sets in under an hour.
+   Saturday keeps the Recovery day (Zone 2 main + light core), optional. */
+const UL4=[
+ {id:'l1',name:'Lower A',emoji:'🦵',color:'#ff8a2a',ex:[['x10',4],['x11',3],['x12',3,'A'],['xh1',3,'A'],['x13',3,'B'],['xc1',2,'B']]},
+ {id:'u1',name:'Upper A',emoji:'💪',color:'#ff2d55',ex:[['x1',4,'A'],['x6',4,'A'],['x2',3,'B'],['x7',3,'B'],['x4',3,'C'],['x8',2,'C'],['xr1',2,'D'],['x5',2,'D']]},
+ {id:'l2',name:'Lower B',emoji:'🦿',color:'#ffc23d',ex:[['x28',4],['x32',3],['x30',3],['xn1',3,'A'],['x14',2,'A']]},
+ {id:'u2',name:'Upper B',emoji:'🔥',color:'#ff5a3c',ex:[['x20',3,'A'],['x24',4,'A'],['x3',3,'B'],['x26',3,'B'],['x21',2,'C'],['x27',3,'C'],['x22',2,'D'],['x23',3,'D']]},
+ {id:'d4'}];
+const WM4={0:'rest',1:'l1',2:'u1',3:'rest',4:'l2',5:'u2',6:'d4'};
+function buildUL(src){const all={},cp=o=>JSON.parse(JSON.stringify(o)),seed=seedDays();
+ for(const d of src.concat(seed))for(const e of d.ex)if(!all[e.id])all[e.id]=e;
+ return UL4.map(t=>{if(t.id==='d4')return cp(src.find(d=>d.id==='d4')||seed.find(d=>d.id==='d4'));
+  return{id:t.id,name:t.name,emoji:t.emoji,color:t.color,ex:t.ex.filter(x=>all[x[0]]).map(x=>Object.assign(cp(all[x[0]]),{sets:x[1],ss:x[2]||''}))}})}
+async function pmode(){return (await G('pmode'))||'6'}
+async function setPMode(to){const cur=await pmode();if(cur===to)return false;
+ await S('prog_'+cur,{days:DAYS,wm:Object.assign({},CFG.weekMap||{})});
+ let nx=await G('prog_'+to);
+ if(!nx||!nx.days||!nx.days.length)nx=to==='4'?{days:buildUL(DAYS),wm:WM4}:{days:seedDays(),wm:seedCfg().weekMap};
+ DAYS=nx.days;CFG.weekMap=Object.assign({},nx.wm);CFG.mode='week';await S('days',DAYS);await S('cfg',CFG);await S('pmode',to);return true}
+async function patchUL4(){if(PROGV<5||(await G('p64')))return;await S('p64',1);
+ if(await setPMode('4'))setTimeout(()=>toast('โปรแกรมใหม่: เวท 4 วัน Upper / Lower','p'),2600)}
+/* superset partner in today's plan */
+function ssMate(ex){const d=dayOf(curDate);if(!d||!ex.ss)return null;const m=d.ex.filter(e=>e.ss===ex.ss);return m.length>1?{pos:m.indexOf(ex)+1,mate:m.find(e=>e!==ex)}:null}
+/* rest after a ticked set: short hop to the partner mid-round, full rest once both are done */
+function restFor(c,ex){const full=e=>e&&e.comp?(CFG.restC||120):(CFG.restI||90);if(!ex.ss)return full(ex);
+ const m=[...document.querySelectorAll('.card')].find(x=>x!==c&&x.dataset.ss===ex.ss);if(!m)return full(ex);
+ const mine=readRows(c).filter(r=>!r.warm&&r.done).length,mr=readRows(m).filter(r=>!r.warm),md=mr.filter(r=>r.done).length;
+ if(md<mine&&md<mr.length){toast('🔗 ต่อ '+((m.querySelector('.exn')||{}).textContent||'ท่าคู่').replace(/^🏆\s*/,''));return 15}
+ const me=(dayOf(curDate)||{ex:[]}).ex.find(e=>e.id===m.dataset.ex);return Math.max(full(ex),full(me))}
 function isDl(ds){ds=ds||curDate;return !!(CFG&&CFG.dlUntil&&ds>=(CFG.dlFrom||'')&&ds<=CFG.dlUntil)}
 /* readiness check-in -> autoregulated volume (neck check, sleep, energy, soreness, return-from-illness ramp) */
 const RQ=[
@@ -816,7 +849,7 @@ function workRows(rows,needDone){return (rows||[]).filter(r=>!r.warm&&num(r.r)>0
 function fmtW(w,u){w=Math.round(num(w)*100)/100;return u==='pin'?'รู '+w:(u==='bw'?(w>0?'+'+w+' kg':'น้ำหนักตัว'):w+' kg')}
 function stepOf(u){return u==='pin'?1:2.5}
 function rnd(w,u){return u==='pin'?Math.max(0,Math.round(w)):Math.max(0,Math.round(w*100)/100)}
-function estMin(d){let m=0;d.ex.forEach(e=>{m+=setsOf(e)*(((e.comp?CFG.restC:CFG.restI)||90)+40)/60});return Math.max(10,Math.round(m/5)*5)}
+function estMin(d){let m=0;d.ex.forEach(e=>{const r=(e.comp?CFG.restC:CFG.restI)||90;m+=setsOf(e)*(e.ss?r/2+50:r+40)/60});return Math.max(10,Math.round(m/5)*5)}
 /* progress line = the logo's rising arrow: jagged climb left to right, arrowhead at the end */
 function ecgPath(W){const P=[[0,33],[.17,28],[.23,31],[.38,22],[.44,25],[.6,15],[.66,18],[.82,9]],e=W-5,t=4;
  let d='M'+P.map(p=>Math.round(p[0]*W)+' '+p[1]).join('L')+'L'+e+' '+t;
@@ -991,9 +1024,9 @@ function drawStreak(){const s=streakCount(),el=document.getElementById('streak')
 /* ========= Zone 2 aerobic base (19 Nov) =========
  plan: weeks 1–2 Wed 25–30 + Thu 20, weeks 3–4 Wed 35–40 + Thu 25–30, week 5+ add Sun 20–30
  tied to day ids (d4 Recovery = main, d5 Push B / d1 Push A = after lifting) so swaps follow the session */
-const Z2P=[{w:'1–2',tot:50,tl:'50',t:{d4:[25,30],d5:[20,20]}},
- {w:'3–4',tot:65,tl:'65',t:{d4:[35,40],d5:[25,30]}},
- {w:'5+',tot:90,tl:'90–100',t:{d4:[40,45],d5:[30,30],d1:[20,30]}}];
+const Z2P=[{w:'1–2',tot:50,tl:'50',t:{d4:[25,30],d5:[20,20],u1:[20,20]}},
+ {w:'3–4',tot:65,tl:'65',t:{d4:[35,40],d5:[25,30],u1:[25,30]}},
+ {w:'5+',tot:90,tl:'90–100',t:{d4:[40,45],d5:[30,30],d1:[20,30],u1:[30,30],u2:[20,30]}}];
 const Z2M={run:'🏃 วิ่ง',bike:'🚴 ปั่น',walk:'🚶 เดิน'};
 /* first week whose Wednesday falls after the illness ramp (sick day + 8) and after today */
 function z2Start(){const li=lastIll(today());let b=addD(today(),1);if(li&&addD(li,8)>b)b=addD(li,8);
@@ -1005,7 +1038,12 @@ function z2Ph(ds){const w=z2Wk(ds);return w<1?null:Z2P[w<=2?0:(w<=4?1:2)]}
 function z2Tgt(ds){const z=z2C(),d=dayOf(ds);if(!z.on||!d)return null;const ph=z2Ph(ds);
  if(!ph)return d.id==='d4'?{lo:30,hi:40,mode:'walk',role:'main',pre:1}:null;
  const r=ph.t[d.id];if(!r)return null;
- return{lo:r[0],hi:r[1],mode:'run',role:d.id==='d4'?'main':'after',opt:d.id==='d1'}}
+ return{lo:r[0],hi:r[1],mode:'run',role:d.id==='d4'?'main':'after',opt:d.id==='d1'||d.id==='u2'}}
+/* weekdays whose next day is a leg day, and where the Zone 2 sessions sit in the current week map */
+function legsEve(){const wm=CFG.weekMap||{},isL=id=>{const d=DAYS.find(x=>x.id===id);return !!(d&&d.ex.some(e=>['quads','hams'].includes((e.mus||[])[0])))},o=[];
+ for(let i=0;i<7;i++)if(isL(wm[(i+1)%7]))o.push(DOWF[i]);return o.join(', ')||'ไม่มี'}
+function z2Days(){const wm=CFG.weekMap||{},w=id=>{for(let i=0;i<7;i++)if(wm[i]===id)return DOWF[i];return ''};
+ const m=w('d4'),a=w('u1')||w('d5'),x=w('u2')||w('d1');return (m||'วันฟื้นตัว')+(a?' + '+a+'หลังเวท':'')+(x?', สัปดาห์ 5 เพิ่ม'+x:'')}
 function z2Rng(t){return t.lo===t.hi?String(t.lo):t.lo+'–'+t.hi}
 function pace(s){s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
 function z2Calc(r){const m=num(r.min),k=num(r.km);if(!(m>0&&k>0))return null;
@@ -1036,7 +1074,7 @@ async function z2Card(box,t){
  if(t&&t.pre)note='แผนวิ่ง Zone 2 เริ่ม'+thaiDate(z.start,1)+' ระหว่างนี้เดินเร็วพอหายใจแรงขึ้นแต่ยังคุยได้';
  else if(t&&t.role==='main')note='วิ่งช้าพอพูดเป็นประโยคได้ HR เกินโซนให้สลับเดิน ไม่ต้องรักษาเพซ ก้าวสั้น cadence ราว 170';
  else if(t)note='ยกเวทให้เสร็จก่อนแล้วค่อยวิ่ง หรือแยกไปช่วงเย็นห่าง 6 ชม.ขึ้นไป'+(t.opt?' วันนี้เป็นรอบเสริม ทำเมื่อฟื้นตัวดี':'');
- else note='คาร์ดิโอนอกตาราง เลี่ยงวันก่อนวันขา (จันทร์, ศุกร์) เพื่อให้ Squat และ RDL ยังเต็มที่';
+ else note='คาร์ดิโอนอกตาราง เลี่ยงวันก่อนวันขา ('+legsEve()+') เพื่อให้ Squat และ RDL ยังเต็มที่';
  if(t&&!t.pre&&LI.f<1)warn=LI.f<=.5?LI.why+' ตัดวิ่งก่อนตัดเวท วันนี้เดินเบาแทนหรือข้ามได้':'ยังไม่สดเต็มที่ วิ่งราว '+Math.round(t.lo*LI.f)+'–'+Math.round(t.hi*LI.f)+' นาทีพอ ตัดวิ่งก่อนตัดเวท';
  const c=document.createElement('div');c.className='sect z2c';c.style.setProperty('--ec','#e9a48e');
  c.innerHTML='<h3><span>🏃 Zone 2'+(t&&t.pre?' <small>ก่อนเริ่มแผน</small>':'')+'</span><span class="z2w">'+(ph?'สัปดาห์ '+z2Wk(curDate)+' ':'สัปดาห์นี้ ')+'<b class="z2wm">'+(base+num(r.min))+'</b>'+(ph?'/'+ph.tl:'')+' นาที</span></h3>'+
@@ -1085,7 +1123,7 @@ async function z2Stats(a){const all=await z2All(),z=z2C();if(!all.length&&!z.on)
 async function z2Set(a){const z=z2C();
  const s=document.createElement('div');s.className='sect';
  s.innerHTML='<h3>🏃 Zone 2</h3>'+
-  '<div class="srow2"><div><div class="l">แผนเพิ่มฐานแอโรบิก</div><div class="s">พุธ + พฤหัสหลังเวท, สัปดาห์ 5 เพิ่มอาทิตย์</div></div><button class="tog'+(z.on?' on':'')+'" id="z2t" aria-label="แผน Zone 2"><i></i></button></div>'+
+  '<div class="srow2"><div><div class="l">แผนเพิ่มฐานแอโรบิก</div><div class="s">'+z2Days()+'</div></div><button class="tog'+(z.on?' on':'')+'" id="z2t" aria-label="แผน Zone 2"><i></i></button></div>'+
   '<div class="srow2"><div><div class="l">📅 เริ่มสัปดาห์ที่ 1</div><div class="s">นับจากวันอาทิตย์ของสัปดาห์นั้น</div></div><input type="date" class="dpick" id="z2s" value="'+(z.start||'')+'" aria-label="วันเริ่มแผน Zone 2"></div>'+
   '<div class="srow2"><div><div class="l">❤️ HR ต่ำสุดของโซน</div><div class="s">ดู Zone 2 ใน Apple Watch</div></div><input class="numin" id="z2l" type="number" inputmode="numeric" value="'+(z.lo||140)+'"></div>'+
   '<div class="srow2"><div><div class="l">❤️ HR สูงสุดของโซน</div><div class="s">เกินนี้ให้สลับเดิน</div></div><input class="numin" id="z2h" type="number" inputmode="numeric" value="'+(z.hi||150)+'"></div>';
@@ -1095,6 +1133,13 @@ async function z2Set(a){const z=z2C();
  document.getElementById('z2s').onchange=async e=>{if(!e.target.value)return;await up();CFG.z2.start=e.target.value;await SV('cfg',CFG)};
  document.getElementById('z2l').oninput=async e=>{await up();CFG.z2.lo=+e.target.value||140;S('cfg',CFG)};
  document.getElementById('z2h').oninput=async e=>{await up();CFG.z2.hi=+e.target.value||150;S('cfg',CFG)}}
+
+/* program view: switch between the 4-day and 6-day layouts */
+async function progSwitch(a){const m=await pmode(),s=document.createElement('div');s.className='sect';
+ s.innerHTML='<h3>🗓️ แบบโปรแกรม</h3><div class="seg" style="grid-template-columns:1fr 1fr"><button type="button" data-p="4" class="'+(m==='4'?'on':'')+'">4 วัน<br><small>Upper / Lower</small></button><button type="button" data-p="6" class="'+(m==='6'?'on':'')+'">6 วัน<br><small>Push / Pull / Legs</small></button></div>'+
+  '<div class="hint">สลับได้ตลอด ประวัติ สถิติ และน้ำหนักแนะนำของแต่ละท่าใช้ร่วมกัน ส่วนการแก้ท่าหรือตารางวันจะเก็บแยกตามแบบ</div>';
+ a.appendChild(s);
+ s.querySelectorAll('[data-p]').forEach(b=>b.onclick=async()=>{if(await setPMode(b.dataset.p)){buzz();toast(b.dataset.p==='4'?'เปลี่ยนเป็นเวท 4 วัน':'เปลี่ยนเป็นเวท 6 วัน','p');render()}})}
 
 /* ========= TRAIN ========= */
 async function vToday(a){
@@ -1201,7 +1246,8 @@ async function card(ex,a,acc){
  const c=document.createElement('div');c.className='card'+(isPR?' pr':'')+(full?' dn fold':'');
  c.dataset.ex=ex.id;c.dataset.eid=eid;c.dataset.unit=cu;c.style.setProperty('--ec',acc);
  const rs=String(ex.reps||''),rl=/นาที/.test(rs)?esc(rs):(rs.includes('/')?esc(rs).replace('/',' ครั้ง/'):esc(rs)+(/\d/.test(rs)?' ครั้ง':''));
- const tg='<span class="tg a">'+rl+'</span>'+(ex.rir&&ex.rir!=='–'?'<span class="tg">RIR '+esc(ex.rir)+'</span>':'')+(ex.comp?'<span class="tg c">ท่าหลัก</span>':'');
+ const sm=ssMate(ex);let mateN='';if(sm){c.dataset.ss=ex.ss;const mv=await G('var:'+sm.mate.id),mo=[{name:sm.mate.name}].concat(sm.mate.alts||[]);let mi=mv&&typeof mv.i==='number'?mv.i:0;if(mi>=mo.length)mi=0;mateN=mo[mi].name}
+ const tg=(sm?'<span class="tg ss">🔗 '+esc(ex.ss)+sm.pos+' คู่ '+esc(mateN)+'</span>':'')+'<span class="tg a">'+rl+'</span>'+(ex.rir&&ex.rir!=='–'?'<span class="tg">RIR '+esc(ex.rir)+'</span>':'')+(ex.comp?'<span class="tg c">ท่าหลัก</span>':'');
  const alt=(ex.alts&&ex.alts.length)?'<div class="alts">'+opts.map((x,i)=>'<button class="'+(i===vi?'on':'')+'" data-vi="'+i+'">'+(i===0?'★ ':'')+esc(x.name)+'</button>').join('')+'</div>':'';
  const sgH=sg?'<button type="button" class="sug '+sg.t+'"'+(sg.w!=null?' data-w="'+sg.w+'" aria-label="ใส่น้ำหนักแนะนำทุกเซ็ต"':'')+'><span class="sv">🎯 '+(sg.w!=null?fmtW(sg.w,cu):sg.lbl)+'</span><span class="sm">'+sg.msg.replace(/((?:เหลือแรง )?\d+(?:\.\d+)?–\d+(?:\.\d+)?(?: ครั้ง)?)/g,'<span class="nw">$1</span>')+'</span></button>':'';
  const lastH=last?'<div class="last">ครั้งก่อน '+thaiDate(last.date)+'&nbsp; <b>'+(last.w>0?fmtW(last.w,cu)+' × ':'')+last.reps.join(' / ')+'</b></div>':'';
@@ -1260,7 +1306,7 @@ function wire(c,ex,rows){
   r.querySelector('.tick').onclick=()=>{
    const on=r.querySelector('.tick').classList.toggle('on');r.classList.toggle('on',on);
    r.classList.add('flash');if(on)beat();setTimeout(()=>r.classList.remove('flash'),620);buzz(on?26:12);
-   if(on&&!r.classList.contains('warm')&&CFG.timer)startTimer(c,ex.comp?(CFG.restC||120):(CFG.restI||90));
+   if(on&&!r.classList.contains('warm')&&CFG.timer)startTimer(c,restFor(c,ex));
    save()};};
  c.querySelectorAll('.setwrap').forEach(wireRow);
  c.querySelectorAll('.alts button').forEach(b=>b.onclick=async()=>{await S('var:'+ex.id,{i:+b.dataset.vi});render()});
@@ -1437,6 +1483,7 @@ async function vProg(a){
   '<button class="big '+(CFG.mode==='cycle'?'':'g')+'" data-m="cycle" style="font-size:15px;padding:12px">หมุนเวียน</button></div>'+
   '<div style="font-size:13px;color:var(--mut);margin-top:9px;line-height:1.6">'+
   (CFG.mode==='week'?'ยึดตามวันในสัปดาห์ เหมาะกับตารางคงที่':'หมุนตามลำดับ ไม่ผูกกับวัน เหมาะกับแบบ 2 วันเว้น 1 หรือวันเว้นวัน')+'</div><div id="sb" style="margin-top:13px"></div>';
+ await progSwitch(a);
  a.appendChild(sc);
  sc.querySelectorAll('[data-m]').forEach(b=>b.onclick=async()=>{CFG.mode=b.dataset.m;await SV('cfg',CFG);render()});
  await sched();
@@ -2029,12 +2076,13 @@ async function coachCtx(){const ds=curDate,d=dayOf(ds),LI=loadInfo(ds),R=RDY[ds]
  const chk=R.ill!==undefined||RQ.slice(0,3).every(q=>R[q.k]!==undefined);
  L2.push('ความพร้อม: '+(chk||LI.f<1?LVL[LI.lv][1]+(LI.why?' ('+LI.why+')':''):'ยังไม่ได้เช็ก')+(isDl(ds)?' | อยู่ในสัปดาห์ deload':''));
  if(!d)L2.push('วันนี้เป็นวันพักตามโปรแกรม');
- else{L2.push('โปรแกรมวันนี้: '+d.name+' '+d.ex.length+' ท่า');let i=0;
+ else{L2.push('โปรแกรม: '+((await pmode())==='4'?'เวท 4 วันต่อสัปดาห์ Upper/Lower ท่าที่มีตัวอักษรเดียวกันเล่นแบบซูเปอร์เซ็ตสลับกัน':'เวท 6 วันต่อสัปดาห์ Push/Pull/Legs'));
+  L2.push('โปรแกรมวันนี้: '+d.name+' '+d.ex.length+' ท่า');let i=0;
   for(const ex of d.ex){i++;const vp=await G('var:'+ex.id),opts=[{name:ex.name,unit:ex.unit,w:ex.w}].concat(ex.alts||[]);
    let vi=vp&&typeof vp.i==='number'?vp.i:0;if(vi>=opts.length)vi=0;const o=opts[vi],eid=vi?ex.id+'#'+vi:ex.id,u=o.unit||ex.unit||'kg';
    const sv=await G('s:'+eid+':'+ds),rows=sv?rowsOf(sv,0,''):[],hh=(await hist(eid)).filter(x=>x.date<ds),last=hh[hh.length-1];
    const sg=suggest(ex,o,u,hh),dn=rows.filter(r=>!r.warm&&r.done&&num(r.r)>0);
-   L2.push(i+'. '+o.name+(eid===CO.focus?' [กำลังเล่น]':'')+' | เป้า '+setsOf(ex,ds)+' เซ็ต × '+ex.reps+(ex.rir&&ex.rir!=='–'?' RIR '+ex.rir:'')+(ex.comp?' ท่าหลัก':'')+
+   L2.push(i+'. '+o.name+(eid===CO.focus?' [กำลังเล่น]':'')+' | เป้า '+setsOf(ex,ds)+' เซ็ต × '+ex.reps+(ex.rir&&ex.rir!=='–'?' RIR '+ex.rir:'')+(ex.comp?' ท่าหลัก':'')+(ex.ss?' ซูเปอร์เซ็ต '+ex.ss:'')+
     (sg?' | แอปแนะนำ '+(sg.w!=null?fmtW(sg.w,u)+' ':'')+sg.msg:'')+
     (last?' | ครั้งก่อน '+thaiDate(last.date)+' '+(last.w>0?fmtW(last.w,u)+' × ':'')+last.reps.join('/'):' | ยังไม่เคยเล่น')+
     ' | วันนี้ '+(dn.length?cSets(dn,u):'ยังไม่เริ่ม'))}}
@@ -2186,7 +2234,7 @@ async function boot(){
  if(!CFG||!DAYS||!DAYS.length){const fresh=!DAYS||!DAYS.length;CFG=Object.assign(seedCfg(),CFG||{});
   if(fresh){FRESH=1;DAYS=seedDays();PROGV=V_LATEST;CFG.z2=z2Def();await S('progv',PROGV);for(const f of ['p57','p58','p59','p60','p61','p62','p63'])await S(f,1)}
   await S('cfg',CFG);await S('days',DAYS)}
- OVR=await G('ovr')||{};DID=await G('did')||{};RDY=await G('rdy')||{};await patchCore();await patchLegs();await patchWed();await patchLean();await patchV7();await patchZ2();await patchColors()}
+ OVR=await G('ovr')||{};DID=await G('did')||{};RDY=await G('rdy')||{};await patchCore();await patchLegs();await patchWed();await patchLean();await patchV7();await patchZ2();await patchColors();await patchUL4()}
 (async function(){
  setTimeout(hideSplash,4000);
  try{
